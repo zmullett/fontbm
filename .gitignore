@@ -41,3 +41,6 @@
 /tests/venv
 /tests/.idea
 /RelWithDebInfo
+fontbm
+Makefile
+unit_tests
