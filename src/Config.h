@@ -80,6 +80,7 @@ struct Config
     Color backgroundColor;
     bool backgroundTransparent = true;
     std::uint16_t fontSize = 16;
+    std::uint32_t outline = 0;
     Padding padding;
     Spacing spacing;
     Alignment alignment;

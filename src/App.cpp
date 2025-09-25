@@ -26,7 +26,7 @@ std::vector<rbp::RectSize> App::getGlyphRectangles(const Glyphs &glyphs, const s
     return result;
 }
 
-App::Glyphs App::collectGlyphInfo(const ft::Font& font, const std::set<std::uint32_t>& codes)
+App::Glyphs App::collectGlyphInfo(const ft::Font& font, const std::set<std::uint32_t>& codes, std::uint32_t outline)
 {
     Glyphs result;
 
@@ -36,7 +36,7 @@ App::Glyphs App::collectGlyphInfo(const ft::Font& font, const std::set<std::uint
 
         if (font.isGlyphProvided(id))
         {
-            ft::Font::GlyphMetrics glyphMetrics = font.renderGlyph(nullptr, 0, 0, 0, 0, id, 0);
+            ft::Font::GlyphMetrics glyphMetrics = font.renderGlyph(nullptr, 0, 0, 0, 0, id, 0, outline);
             glyphInfo.width = glyphMetrics.width;
             glyphInfo.height = glyphMetrics.height;
             glyphInfo.xAdvance = glyphMetrics.horiAdvance;
@@ -178,7 +178,7 @@ std::vector<std::string> App::renderTextures(const Glyphs& glyphs, const Config&
                 const auto y = glyph.y + config.padding.up;
 
                 font.renderGlyph(&surface[0], s.w, s.h, x, y,
-                        kv.first, config.color.getBGR());
+                        kv.first, config.color.getBGR(), config.outline);
             }
         }
 
@@ -261,7 +261,8 @@ void App::writeFontInfoFile(const Glyphs& glyphs, const Config& config, const ft
     f.info.spacing.horizontal = static_cast<std::uint8_t>(config.spacing.hor);
     f.info.spacing.vertical = static_cast<std::uint8_t>(config.spacing.ver);
 
-    f.common.lineHeight = static_cast<std::uint16_t>(font.height);
+    f.info.outline = static_cast<std::uint8_t>(std::min<std::uint32_t>(config.outline, 255));
+    f.common.lineHeight = static_cast<std::uint16_t>(font.height + static_cast<int>(config.outline) * 2);
     f.common.base = static_cast<std::uint16_t>(font.ascent);
     if (!pagesHaveDifferentSize && !pages.empty())
     {
@@ -357,7 +358,7 @@ void App::execute(const int argc, char* argv[])
 
     ft::Font font(library, config.fontFile, config.fontSize, 0, config.monochrome);
 
-    auto glyphs = collectGlyphInfo(font, config.chars);
+    auto glyphs = collectGlyphInfo(font, config.chars, config.outline);
     const auto pages = arrangeGlyphs(glyphs, config);
     if (config.useMaxTextureCount && pages.size() > config.maxTextureCount)
         throw std::runtime_error("too many generated textures (more than --max-texture-count)");

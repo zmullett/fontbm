@@ -43,6 +43,7 @@ option  | default | comment
 --padding-left | 0 | padding left
 --spacing-vert | 0 | spacing vertical
 --spacing-horiz | 0 | spacing horizontal
+--outline | 0 | outline thickness in pixels; pads and dilates glyph bitmaps by N pixels using a circular kernel, increases lineHeight accordingly
 --monochrome | | disable anti-aliasing
 --extra-info | | write extra information to data file
 --max-texture-count | | maximum generated texture count (unlimited if not set)

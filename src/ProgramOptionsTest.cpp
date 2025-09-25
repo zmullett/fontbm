@@ -1,5 +1,9 @@
 #include "external/catch.hpp"
 #include "ProgramOptions.h"
+#include "FontInfo.h"
+#include <fstream>
+#include <sstream>
+#include <cstdio>
 
 class Args
 {
@@ -40,6 +44,12 @@ TEST_CASE( "parseCmdLine")
         Args args({"--font-file", "vera.ttf"});
         REQUIRE_THROWS_AS(ProgramOptions::parseCommandLine(args.argc(), args.argv()), std::runtime_error);
     }
+
+    {
+        Args args({"--font-file", "vera.ttf", "--output", "vera", "--outline", "3"});
+        Config config = ProgramOptions::parseCommandLine(args.argc(), args.argv());
+        REQUIRE(config.outline == 3u);
+    }
 }
 
 TEST_CASE("parseColor")
@@ -55,6 +65,34 @@ TEST_CASE("parseColor")
     REQUIRE_THROWS_AS(ProgramOptions::parseColor("0,a,1"), std::logic_error);
     REQUIRE_THROWS_AS(ProgramOptions::parseColor("0,1,256"), std::logic_error);
     REQUIRE_THROWS_AS(ProgramOptions::parseColor("0,1,-1"), std::logic_error);
+}
+
+TEST_CASE("outline_is_written_to_fnt_info")
+{
+    // Minimal integration of FontInfo writing path for outline field
+    FontInfo f;
+    f.info.face = "FreeSans";
+    f.info.size = -32;
+    f.info.outline = 2;
+    f.info.padding.up = 0;
+    f.info.padding.right = 0;
+    f.info.padding.down = 0;
+    f.info.padding.left = 0;
+    f.info.spacing.horizontal = 0;
+    f.info.spacing.vertical = 0;
+    f.common.lineHeight = 32;
+
+    const std::string path = "outline_test.fnt";
+    f.writeToTextFile(path);
+
+    std::ifstream in(path);
+    REQUIRE(in.good());
+    std::stringstream ss;
+    ss << in.rdbuf();
+    const auto text = ss.str();
+    REQUIRE(text.find("outline=2") != std::string::npos);
+
+    std::remove(path.c_str());
 }
 
 TEST_CASE("parseCharsString")

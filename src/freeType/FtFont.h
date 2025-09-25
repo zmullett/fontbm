@@ -1,6 +1,7 @@
 #pragma once
 #include <iostream>
 #include <cmath>
+#include <cstring>
 #include "FtInclude.h"
 #include "FtException.h"
 #include "../utils/StringMaker.h"
@@ -133,7 +134,7 @@ public:
     }
 
     GlyphMetrics renderGlyph(std::uint32_t* buffer, std::uint32_t surfaceW, std::uint32_t surfaceH, int x, int y,
-            std::uint32_t ch, std::uint32_t color) const
+            std::uint32_t ch, std::uint32_t color, std::uint32_t outline) const
     {
         FT_Int32 loadFlags = FT_LOAD_RENDER | FT_LOAD_FORCE_AUTOHINT;
         if (monochrome_)
@@ -148,10 +149,10 @@ public:
         const auto metrics = &slot->metrics;
 
         GlyphMetrics glyphMetrics;
-        glyphMetrics.width = slot->bitmap.width;
-        glyphMetrics.height = slot->bitmap.rows;
-        glyphMetrics.horiBearingX = FT_FLOOR(metrics->horiBearingX);
-        glyphMetrics.horiBearingY = FT_FLOOR(metrics->horiBearingY);
+        glyphMetrics.width = slot->bitmap.width + (outline ? outline * 2 : 0);
+        glyphMetrics.height = slot->bitmap.rows + (outline ? outline * 2 : 0);
+        glyphMetrics.horiBearingX = FT_FLOOR(metrics->horiBearingX) - static_cast<int>(outline);
+        glyphMetrics.horiBearingY = FT_FLOOR(metrics->horiBearingY) + static_cast<int>(outline);
         glyphMetrics.horiAdvance = FT_CEIL(metrics->horiAdvance);
         glyphMetrics.lsbDelta = slot->lsb_delta;
         glyphMetrics.rsbDelta = slot->rsb_delta;
@@ -162,21 +163,73 @@ public:
             const auto dst_check = buffer + surfaceW * surfaceH;
             color &= 0xffffffu;
 
-            for (std::uint32_t row = 0; row < glyphMetrics.height; ++row)
+            // Copy source bitmap (possibly unpacked) and apply outline via max filter
+            const std::uint32_t srcW = slot->bitmap.width;
+            const std::uint32_t srcH = slot->bitmap.rows;
+
+            std::vector<std::uint8_t> srcRaster;
+            srcRaster.resize(static_cast<size_t>(srcW) * srcH, 0);
+
+            for (std::uint32_t row = 0; row < srcH; ++row)
+            {
+                const std::uint8_t *src = slot->bitmap.buffer + slot->bitmap.pitch * row;
+                if (slot->bitmap.pixel_mode == FT_PIXEL_MODE_MONO) {
+                    std::uint32_t colOut = 0;
+                    for (int byte = 0; byte < slot->bitmap.pitch && colOut < srcW; ++byte) {
+                        for (std::uint8_t mask = 0x80; mask && colOut < srcW; mask = mask >> 1u) {
+                            srcRaster[row * srcW + colOut] = (src[byte] & mask) ? 0xff : 0x00;
+                            ++colOut;
+                        }
+                    }
+                } else {
+                    std::memcpy(&srcRaster[row * srcW], src, srcW);
+                }
+            }
+
+            const std::uint32_t outW = glyphMetrics.width;
+            const std::uint32_t outH = glyphMetrics.height;
+            std::vector<std::uint8_t> outRaster;
+            outRaster.resize(static_cast<size_t>(outW) * outH, 0);
+
+            // Place original into centered location within outRaster
+            for (std::uint32_t row = 0; row < srcH; ++row) {
+                for (std::uint32_t col = 0; col < srcW; ++col) {
+                    outRaster[(row + outline) * outW + (col + outline)] = srcRaster[row * srcW + col];
+                }
+            }
+
+            // Apply dilation (max filter) radius=outline with circular kernel
+            if (outline > 0) {
+                std::vector<std::uint8_t> temp(outRaster);
+                const int radius = static_cast<int>(outline);
+                const int r2 = radius * radius;
+                for (std::uint32_t row = 0; row < outH; ++row) {
+                    for (std::uint32_t col = 0; col < outW; ++col) {
+                        std::uint8_t m = 0;
+                        const int r0 = std::max(0, static_cast<int>(row) - radius);
+                        const int r1 = std::min(static_cast<int>(outH) - 1, static_cast<int>(row) + radius);
+                        const int c0 = std::max(0, static_cast<int>(col) - radius);
+                        const int c1 = std::min(static_cast<int>(outW) - 1, static_cast<int>(col) + radius);
+                        for (int rr = r0; rr <= r1; ++rr) {
+                            const int dy = rr - static_cast<int>(row);
+                            for (int cc = c0; cc <= c1; ++cc) {
+                                const int dx = cc - static_cast<int>(col);
+                                if (dx*dx + dy*dy <= r2) {
+                                    m = std::max(m, outRaster[static_cast<size_t>(rr) * outW + static_cast<size_t>(cc)]);
+                                }
+                            }
+                        }
+                        temp[static_cast<size_t>(row) * outW + static_cast<size_t>(col)] = m;
+                    }
+                }
+                outRaster.swap(temp);
+            }
+
+            for (std::uint32_t row = 0; row < outH; ++row)
             {
                 std::uint32_t *dst = buffer + (y + row) * surfaceW + x;
-                const std::uint8_t *src = slot->bitmap.buffer + slot->bitmap.pitch * row;
-
-                std::vector<std::uint8_t> unpacked;
-                if (slot->bitmap.pixel_mode == FT_PIXEL_MODE_MONO) {
-                    unpacked.reserve(slot->bitmap.width);
-                    for (int byte = 0; byte < slot->bitmap.pitch; ++byte)
-                        for (std::uint8_t mask = 0x80; mask; mask = mask >> 1u)
-                            unpacked.push_back(src[byte] & mask ? 0xff : 0x00);
-                    src = unpacked.data();
-                }
-
-                for (auto col = glyphMetrics.width; col > 0 && dst < dst_check; --col)
+                const std::uint8_t *src = &outRaster[row * outW];
+                for (std::uint32_t col = 0; col < outW && dst < dst_check; ++col)
                 {
                     const std::uint32_t alpha = *src++;
                     *dst++ = color | (alpha << 24u);
@@ -220,8 +273,8 @@ public:
 
         const bool useRsbLsb = (kerningMode == KerningMode::Regular && k.x) || (kerningMode == KerningMode::Extended);
 
-        const std::int32_t firstRsbDelta = useRsbLsb ? renderGlyph(nullptr, 0, 0, 0, 0, left, 0).rsbDelta : 0;
-        const std::int32_t secondLsbDelta = useRsbLsb ? renderGlyph(nullptr, 0, 0, 0, 0, right, 0).lsbDelta : 0;
+        const std::int32_t firstRsbDelta = useRsbLsb ? renderGlyph(nullptr, 0, 0, 0, 0, left, 0, 0).rsbDelta : 0;
+        const std::int32_t secondLsbDelta = useRsbLsb ? renderGlyph(nullptr, 0, 0, 0, 0, right, 0, 0).lsbDelta : 0;
 
         return static_cast<int>(std::floor(static_cast<float>(secondLsbDelta - firstRsbDelta + k.x + 32) / 64.f));
     }
@@ -270,7 +323,7 @@ public:
         FT_ULong charcodeMinY = 0;
         while (gindex)
         {
-            GlyphMetrics glyphMetrics = renderGlyph(nullptr, 0, 0, 0, 0, charcode, 0);
+            GlyphMetrics glyphMetrics = renderGlyph(nullptr, 0, 0, 0, 0, charcode, 0, 0);
             if (glyphMetrics.horiBearingY > maxHoriBearingY) {
                 maxHoriBearingY = glyphMetrics.horiBearingY;
                 charcodeMaxHoriBearingY = charcode;

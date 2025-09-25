@@ -53,6 +53,10 @@ add_executable(unit_tests
         src/external/catch.hpp
         src/catchMain.cpp
         src/ProgramOptions.cpp
+        src/FontInfo.cpp
+        src/FontInfo.h
+        src/external/tinyxml2/tinyxml2.cpp
+        src/external/tinyxml2/tinyxml2.h
         src/utils/splitStrByDelim.cpp
         src/utils/getNumberLenTest.cpp
         src/utils/splitStrByDelimTest.cpp
