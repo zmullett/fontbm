@@ -1,0 +1,6 @@
+module(
+    name = "fontbm",
+    version = "0.1.0",
+)
+
+bazel_dep(name = "freetype", version = "2.13.3")
